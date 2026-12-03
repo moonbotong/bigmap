@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>고화질 영상지도 만들기</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap"
+    />
+    <link rel="stylesheet" href="hark.css" />
+    <link rel="stylesheet" href="hark-hero.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+      .x-app { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+      .x-app [hidden], .x-out [hidden] { display: none !important; }
+      .x-panel { display: grid; gap: 20px; padding: 20px; border-radius: var(--r-m); background: var(--fill-tertiary); min-width: 0; }
+      .x-group { display: grid; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--stroke-primary); }
+      .x-group:last-child { border-bottom: 0; padding-bottom: 0; }
+      .x-group__title { font: var(--type-label); color: var(--text-secondary); display: flex; align-items: baseline; gap: 8px; }
+      .x-group__title b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--fill-primary); color: var(--text-primary-on); font: var(--type-tag); }
+      .x-field { display: grid; gap: 6px; font: var(--type-label); }
+      .x-keyrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+      .x-keystat { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font: var(--type-small); color: var(--text-secondary); }
+      .x-keystat .link { display: inline-flex; align-items: center; min-height: var(--tap); }
+      .x-keystat .dot.is-custom::before { background: var(--fill-system-orange); }
+      .x-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+      .x-input, .x-select {
+        width: 100%; min-height: var(--tap); padding: 0 12px;
+        border: 1px solid var(--stroke-primary); border-radius: var(--r-s);
+        background: var(--fill-primary-on); color: var(--text-primary);
+        font: var(--type-body); font-variant-numeric: tabular-nums;
+      }
+      .x-input:focus-visible, .x-select:focus-visible { outline: 2px solid var(--fill-primary); outline-offset: 1px; }
+      .x-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+      .x-app .btn { min-height: var(--tap); padding-inline: 14px; cursor: pointer; font: var(--type-label); }
+      .x-app button.btn { font: var(--type-label); }
+      .x-app .btn[aria-pressed="true"] { background: var(--fill-primary); color: var(--text-primary-on); border-color: var(--fill-primary); }
+      .x-app .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+      .x-primary {
+        display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px;
+        border: 0; border-radius: var(--r-pill); background: var(--fill-primary); color: var(--text-primary-on);
+        font: var(--type-body-strong); cursor: pointer; transition: box-shadow var(--dur-quick) ease, transform var(--dur-quick) ease;
+      }
+      .x-primary:hover { box-shadow: inset 0 0 0 100px var(--hover-wash-primary-on); }
+      .x-primary:active { transform: scale(0.98); }
+      .x-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+      .x-mono { font-variant-numeric: tabular-nums; font-size: var(--size-meta); color: var(--text-secondary); overflow-wrap: anywhere; }
+      .x-bounds { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; font-size: var(--size-meta); font-variant-numeric: tabular-nums; }
+      .x-bounds dt { color: var(--text-secondary); }
+      .x-bounds dd { margin: 0; }
+      .x-check { display: flex; align-items: center; gap: 10px; min-height: var(--tap); font: var(--type-small); cursor: pointer; }
+      .x-check input { width: 18px; height: 18px; accent-color: var(--fill-primary); margin: 0; flex: none; }
+      .x-checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+      .x-panel .breakdown .row { padding: 9px 0; }
+      .x-panel .breakdown dt, .x-panel .breakdown dd { font-size: var(--size-small); }
+      .x-msg { font: var(--type-small); padding: 10px 12px; border-radius: var(--r-s); background: var(--fill-primary-on); border-left: 3px solid var(--stroke-primary); }
+      .x-msg--error { border-left-color: var(--fill-system-red); }
+      .x-msg--warn { border-left-color: var(--fill-system-orange); }
+      .x-msg--ok { border-left-color: var(--fill-system-green); }
+      .x-progress { height: 8px; border-radius: var(--r-pill); background: var(--fill-primary-on); overflow: hidden; }
+      .x-progress__bar { height: 100%; width: 0; background: var(--fill-primary); transition: width var(--dur-quick) linear; }
+      .x-mapwrap { position: sticky; top: 12px; min-width: 0; }
+      .x-map { height: clamp(460px, calc(100vh - 24px), 900px); border-radius: var(--r-m); overflow: hidden; border: 1px solid var(--stroke-primary); background: var(--fill-tertiary); z-index: 0; }
+      .x-map.is-drawing, .x-map.is-drawing .leaflet-interactive { cursor: crosshair; touch-action: none; }
+      .x-hint {
+        position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 500; max-width: calc(100% - 120px);
+        padding: 8px 14px; border-radius: var(--r-pill); background: var(--mat-agent);
+        -webkit-backdrop-filter: var(--hark-blur); backdrop-filter: var(--hark-blur); box-shadow: var(--hark-shadow);
+        font: var(--type-label); color: var(--text-primary); text-align: center; pointer-events: none;
+      }
+      .x-handle { width: 16px !important; height: 16px !important; margin: -8px 0 0 -8px !important; border-radius: 50%; background: var(--fill-primary-on); border: 2px solid var(--fill-primary); box-shadow: var(--hark-shadow); }
+      .x-out { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+      .x-out > * { min-width: 0; max-width: 100%; }
+      .x-out__img { box-sizing: border-box; width: 100%; max-width: 100%; }
+      .x-out__img { margin: 0; padding: 12px; border-radius: var(--r-m); background: var(--fill-tertiary); max-height: 80vh; overflow: auto; -webkit-overflow-scrolling: touch; }
+      .x-out__img img { display: block; max-width: none; width: auto; height: auto; -webkit-user-drag: element; cursor: grab; }
+      .x-notice { margin-top: 16px; padding: 14px 16px; border-radius: var(--r-s); background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); border-left: 4px solid var(--fill-system-orange); font: var(--type-body); color: var(--text-primary); }
+      .x-notice strong { font-weight: var(--weight-bold); }
+      .x-out .btn { min-height: var(--tap); cursor: pointer; font: var(--type-label); }
+      .x-help { border-radius: var(--r-m); background: var(--fill-tertiary); }
+      .x-help summary { display: flex; align-items: center; min-height: var(--tap); padding: 10px 20px; font: var(--type-body-strong); cursor: pointer; }
+      .x-help__body { display: grid; gap: 12px; padding: 0 20px 20px; font: var(--type-body); }
+      .x-help ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+      @media (max-width: 899px) {
+        .x-app { grid-template-columns: minmax(0, 1fr); }
+        .x-mapwrap { position: relative; top: 0; order: -1; }
+        .x-map { height: 60vh; min-height: 360px; }
+        .x-map .leaflet-bar a { width: var(--tap); height: var(--tap); line-height: var(--tap); }
+        .x-map .leaflet-control-attribution a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page" id="top">
+      <main class="main">
+        <section class="hero">
+          <div class="hero__copy">
+            <p class="hero__eyebrow">도시계획 보고서용 지도 이미지</p>
+            <h1>고화질 영상지도 만들기</h1>
+            <p class="hero__sub">지도 타일을 이어 붙여 원하는 영역을 한 장의 고해상도 이미지로 만듭니다.</p>
+          </div>
+        </section>
+
+        <div class="x-app" id="app">
+          <form class="x-panel" id="panel" onsubmit="return false" aria-label="영상지도 설정">
+            <div class="x-group">
+              <p class="x-group__title"><b>1</b> 위치 이동</p>
+              <div class="x-row">
+                <label class="x-field">위도<input class="x-input" id="inLat" inputmode="decimal" value="35.13723" autocomplete="off" /></label>
+                <label class="x-field">경도<input class="x-input" id="inLng" inputmode="decimal" value="129.08752" autocomplete="off" /></label>
+                <button type="button" class="btn" id="btnGo">이동</button>
+              </div>
+              <p class="x-mono" id="viewInfo">중심 35.13723, 129.08752 · 줌 16</p>
+            </div>
+
+            <div class="x-group">
+              <p class="x-group__title"><b>2</b> 영역 지정</p>
+              <div class="x-btns">
+                <button type="button" class="btn" id="btnDraw" aria-pressed="false">영역 지정</button>
+                <button type="button" class="btn" id="btnView">현재 화면으로</button>
+                <button type="button" class="btn" id="btnClear">해제</button>
+              </div>
+              <dl class="x-bounds" id="boundsInfo"></dl>
+              <p class="fineprint">‘영역 지정’을 누르고 지도 위를 드래그하세요. 모서리 점을 끌어 조정할 수 있습니다. 지정하지 않으면 현재 화면 전체를 씁니다.</p>
+            </div>
+
+            <div class="x-group">
+              <p class="x-group__title"><b>3</b> 지도 종류 · 출력 배율</p>
+              <label class="x-field">지도 종류
+                <select class="x-select" id="selSrc">
+                  <option value="esri" selected>위성사진 (Esri World Imagery)</option>
+                  <option value="esriLabel">위성+라벨 (Esri)</option>
+                  <option value="vwBase">브이월드 배경지도</option>
+                  <option value="vwSat">브이월드 영상</option>
+                  <option value="vwHybrid">브이월드 하이브리드</option>
+                </select>
+              </label>
+              <div class="x-field" id="keyBox">
+                <label class="x-field" for="inKey">브이월드 API 키</label>
+                <div class="x-keyrow">
+                  <input class="x-input" id="inKey" type="password" autocomplete="off" spellcheck="false" placeholder="발급받은 인증키" />
+                  <button type="button" class="btn" id="btnKeyShow" aria-pressed="false" aria-controls="inKey">👁 보기</button>
+                </div>
+                <p class="x-keystat"><span class="dot" id="keyStat">기본 키 적용됨</span> <a class="link" href="#" id="keyReset" hidden>기본 키로 되돌리기</a></p>
+                <p class="fineprint">
+                  <a class="link" href="https://www.vworld.kr/dev/v4dv_2ddataguide2_s001.do" target="_blank" rel="noopener">브이월드 인증키 발급·이용 안내</a>.
+                  브이월드 지도에 쓰입니다. 다른 키로 바꾸면 이 창을 닫을 때까지만 적용되며 저장되지 않습니다.
+                </p>
+                <p class="x-msg x-msg--warn" id="keyMsg" hidden></p>
+              </div>
+              <label class="x-field">출력 배율 (줌 레벨)
+                <select class="x-select" id="selZoom"></select>
+              </label>
+              <label class="x-field">파일 형식
+                <select class="x-select" id="selFmt">
+                  <option value="png">PNG (무손실)</option>
+                  <option value="jpeg">JPEG 품질 0.92 (대용량에 권장)</option>
+                </select>
+              </label>
+              <div class="breakdown">
+                <dl>
+                  <div class="row"><dt>타일 수</dt><dd id="estTiles">–</dd></div>
+                  <div class="row"><dt>출력 크기</dt><dd id="estPx">–</dd></div>
+                  <div class="row"><dt>300dpi 인쇄 크기</dt><dd id="estMm">–</dd></div>
+                  <div class="row"><dt>맞는 용지 <small id="estScale"></small></dt><dd id="estPaper">–</dd></div>
+                </dl>
+              </div>
+              <p class="x-msg x-msg--error" id="estMsg" hidden></p>
+            </div>
+
+            <div class="x-group">
+              <p class="x-group__title"><b>4</b> 표시 옵션</p>
+              <div class="x-checks">
+                <label class="x-check"><input type="checkbox" id="optScale" checked />축척바</label>
+                <label class="x-check"><input type="checkbox" id="optNorth" checked />방위표 N</label>
+                <label class="x-check"><input type="checkbox" id="optAttr" checked />출처 표기</label>
+                <label class="x-check"><input type="checkbox" id="optCross" />중심 십자표</label>
+              </div>
+            </div>
+
+            <div class="x-group">
+              <button type="button" class="x-primary" id="btnMake">영상지도 만들기</button>
+              <div id="progBox" hidden>
+                <div class="x-progress"><div class="x-progress__bar" id="progBar"></div></div>
+                <p class="x-mono" id="progText" style="margin-top: 8px">0 / 0</p>
+                <div class="x-btns" style="margin-top: 8px"><button type="button" class="btn" id="btnStop">중지</button></div>
+              </div>
+              <p class="x-msg" id="makeMsg" hidden></p>
+            </div>
+          </form>
+
+          <div class="x-mapwrap">
+            <div class="x-map" id="map" role="application" aria-label="지도"></div>
+            <p class="x-hint" id="drawHint" hidden>지도 위를 드래그해 영역을 지정하세요</p>
+          </div>
+        </div>
+
+        <section class="section" id="result" data-nav="결과">
+          <div class="head">
+            <h2>결과 이미지</h2>
+            <p class="head__sub">원본 해상도 그대로 표시합니다. 상자 안에서 스크롤해 볼 수 있고, 모바일은 길게 눌러 저장하세요.</p>
+          </div>
+          <div class="x-out">
+            <p class="fineprint" id="outEmpty">아직 만든 지도가 없습니다. 왼쪽에서 ‘영상지도 만들기’를 누르세요.</p>
+            <div id="outBox" hidden>
+              <p id="outMeta"></p>
+              <div class="links" style="margin-top: 12px">
+                <a class="btn" id="outDl" role="button" tabindex="0">이미지 다운로드</a>
+                <button type="button" class="btn" id="outCopy">클립보드에 복사</button>
+              </div>
+              <p class="x-msg" id="outMsg" style="margin-top: 12px" hidden></p>
+              <p class="x-notice" role="note"><strong>다운로드 버튼이 막히면:</strong> 이미지를 우클릭 → ‘이미지를 다른 이름으로 저장’, 또는 이미지를 바탕화면/폴더로 끌어다 놓으세요.</p>
+              <figure class="x-out__img" id="outFig" style="margin-top: 12px"><img id="outImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="만든 영상지도 (원본 해상도)" draggable="true" /></figure>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="help" data-nav="도움말">
+          <details class="x-help">
+            <summary>사용 방법과 주의사항</summary>
+            <div class="x-help__body">
+              <ol>
+                <li>위치 이동: 지도를 끌거나 위도·경도를 입력해 이동합니다.</li>
+                <li>영역 지정: ‘영역 지정’ 후 드래그합니다. 없으면 현재 화면을 씁니다.</li>
+                <li>지도 종류와 출력 배율을 고릅니다. 배율이 1 오를 때마다 가로·세로 픽셀이 2배가 됩니다.</li>
+                <li>‘영상지도 만들기’를 누르고 진행 막대가 끝날 때까지 기다립니다.</li>
+                <li>결과 이미지를 다운로드하거나 우클릭해 저장합니다.</li>
+              </ol>
+              <p class="fineprint">네이버·카카오 지도 타일은 약관상 무단 수집이 금지되어 제외했습니다. 대량 다운로드는 자제해 주세요(각 타일 제공자 이용정책). 타일은 한 번에 2,500장, 한 변 16,384px까지 만들 수 있습니다.</p>
+            </div>
+          </details>
+        </section>
+      </main>
+      <footer class="foot">
+        <p>지도 © Esri, Maxar, Earthstar Geographics · 브이월드(국토교통부)</p>
+        <nav aria-label="섹션으로 이동" data-auto></nav>
+        <a class="badge" href="https://hark.com/" target="_blank" rel="noopener"><span class="hark-mark"></span><span>built by hark</span></a>
+      </footer>
+    </div>
+    <script src="hark.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+      (function () {
+        var $ = function (id) { return document.getElementById(id); };
+        var ESRI_IMG = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+        var ESRI_REF = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
+        var VW = "https://api.vworld.kr/req/wmts/1.0.0/{key}/";
+        var ESRI_ATTR = "Esri, Maxar, Earthstar Geographics";
+        var VW_ATTR = "© 브이월드 (국토교통부)";
+        var SRC = {
+          esri: { layers: [{ url: ESRI_IMG }], max: 19, attr: ESRI_ATTR },
+          esriLabel: { layers: [{ url: ESRI_IMG }, { url: ESRI_REF }], max: 19, attr: ESRI_ATTR },
+          vwBase: { layers: [{ url: VW + "Base/{z}/{y}/{x}.png" }], max: 19, attr: VW_ATTR, key: true },
+          vwSat: { layers: [{ url: VW + "Satellite/{z}/{y}/{x}.jpeg" }], max: 19, attr: VW_ATTR, key: true },
+          vwHybrid: { layers: [{ url: VW + "Satellite/{z}/{y}/{x}.jpeg" }, { url: VW + "Hybrid/{z}/{y}/{x}.png" }], max: 19, attr: VW_ATTR, key: true }
+        };
+        var MAX_TILES = 2500, MAX_SIDE = 16384, CONC = 6;
+        var PAPERS = [["A4", 210, 297], ["A3", 297, 420], ["A2", 420, 594], ["A1", 594, 841], ["A0", 841, 1189]];
+
+        function fmtN(n) { return Math.round(n).toLocaleString("ko-KR"); }
+        function f5(n) { return n.toFixed(5); }
+        var DEFAULT_KEY = "YOUR_VWORLD_API_KEY";
+        $("inKey").value = DEFAULT_KEY;
+        function key() { return $("inKey").value.trim() || DEFAULT_KEY; }
+        function keyStatus() {
+          var isDefault = key() === DEFAULT_KEY;
+          $("keyStat").textContent = isDefault ? "기본 키 적용됨" : "사용자 키 적용 중";
+          $("keyStat").classList.toggle("is-custom", !isDefault);
+          $("keyReset").hidden = $("inKey").value === DEFAULT_KEY;
+        }
+        function fillUrl(t, z, x, y) {
+          return t.replace("{key}", encodeURIComponent(key())).replace("{z}", z).replace("{x}", x).replace("{y}", y);
+        }
+        function msg(el, text, kind) {
+          if (!text) { el.hidden = true; el.textContent = ""; return; }
+          el.hidden = false; el.textContent = text;
+          el.className = "x-msg" + (kind ? " x-msg--" + kind : "");
+        }
+
+        /* Web Mercator pixel math */
+        function lngToPx(lng, z) { return ((lng + 180) / 360) * 256 * Math.pow(2, z); }
+        function latToPx(lat, z) {
+          lat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+          var s = Math.sin((lat * Math.PI) / 180);
+          return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * Math.pow(2, z);
+        }
+        function mpp(lat, z) { return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, z); }
+        function plan(b, z) {
+          var x0 = lngToPx(b.getWest(), z), x1 = lngToPx(b.getEast(), z);
+          var y0 = latToPx(b.getNorth(), z), y1 = latToPx(b.getSouth(), z);
+          var px0 = Math.floor(x0), py0 = Math.floor(y0);
+          var w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round(y1 - y0));
+          var tx0 = Math.floor(px0 / 256), tx1 = Math.floor((px0 + w - 1) / 256);
+          var ty0 = Math.floor(py0 / 256), ty1 = Math.floor((py0 + h - 1) / 256);
+          return { z: z, px0: px0, py0: py0, w: w, h: h, tx0: tx0, tx1: tx1, ty0: ty0, ty1: ty1,
+            tiles: (tx1 - tx0 + 1) * (ty1 - ty0 + 1), lat: b.getCenter().lat };
+        }
+
+        /* Initial view, optionally from center(lat,lng)_SW(lat,lng)_zoom(z) */
+        var start = { c: [35.13723, 129.08752], z: 16, sw: null };
+        try {
+          var q = decodeURIComponent((location.hash || "") + (location.search || ""));
+          var mc = q.match(/center\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/i);
+          var ms = q.match(/SW\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/i);
+          var mz = q.match(/zoom\(\s*(\d+)\s*\)/i);
+          if (mc) start.c = [parseFloat(mc[1]), parseFloat(mc[2])];
+          if (mz) start.z = Math.max(1, Math.min(19, parseInt(mz[1], 10)));
+          if (mc && ms) start.sw = [parseFloat(ms[1]), parseFloat(ms[2])];
+        } catch (e) {}
+
+        var mapEl = $("map");
+        if (typeof L === "undefined") {
+          mapEl.innerHTML = '<p class="x-msg x-msg--error" style="margin:16px">지도 라이브러리(Leaflet)를 불러오지 못했습니다. 네트워크를 확인한 뒤 새로고침하세요.</p>';
+          return;
+        }
+        var map = L.map(mapEl, { zoomSnap: 1, maxZoom: 19, minZoom: 2 }).setView(start.c, start.z);
+        L.control.scale({ imperial: false }).addTo(map);
+        map.attributionControl.setPrefix(false);
+        var tileLayers = [];
+        var area = null, rect = null, handles = [];
+        var drawing = false, dragStart = null;
+
+        function src() { return SRC[$("selSrc").value]; }
+
+        function applySource() {
+          tileLayers.forEach(function (l) { map.removeLayer(l); });
+          tileLayers = [];
+          var s = src();
+          msg($("keyMsg"), "");
+          {
+            var errShown = false;
+            s.layers.forEach(function (t, i) {
+              var url = t.url.replace("{key}", encodeURIComponent(key()));
+              var lyr = L.tileLayer(url, { maxZoom: 19, maxNativeZoom: s.max, attribution: i === 0 ? s.attr : "", zIndex: i + 1 });
+              if (s.key) lyr.on("tileerror", function () {
+                if (errShown) return; errShown = true;
+                msg($("keyMsg"), "브이월드 타일을 불러오지 못했습니다. 키가 맞는지, 이 페이지 도메인이 등록되어 있는지 확인하세요.", "error");
+              });
+              lyr.addTo(map);
+              tileLayers.push(lyr);
+            });
+          }
+          buildZoomOptions();
+        }
+
+        function buildZoomOptions() {
+          var sel = $("selZoom"), prev = parseInt(sel.value, 10);
+          var z = map.getZoom(), max = Math.min(19, src().max);
+          var offset = isNaN(prev) ? 1 : null;
+          sel.innerHTML = "";
+          for (var i = z; i <= Math.min(z + 3, max); i++) {
+            var o = document.createElement("option");
+            o.value = i;
+            o.textContent = "줌 " + i + (i === z ? " (현재 화면과 같음)" : " (현재 +" + (i - z) + ", ×" + Math.pow(2, i - z) + ")");
+            sel.appendChild(o);
+          }
+          if (z > max) {
+            var o2 = document.createElement("option"); o2.value = max; o2.textContent = "줌 " + max + " (최대)"; sel.appendChild(o2);
+          }
+          var want = offset !== null ? z + offset : prev;
+          var opts = Array.prototype.map.call(sel.options, function (o) { return parseInt(o.value, 10); });
+          if (opts.indexOf(want) < 0) want = opts.indexOf(z + 1) >= 0 ? z + 1 : opts[opts.length - 1];
+          sel.value = want;
+          update();
+        }
+
+        function currentBounds() { return area || map.getBounds(); }
+
+        function update() {
+          var b = currentBounds();
+          var sw = b.getSouthWest(), ne = b.getNorthEast();
+          $("boundsInfo").innerHTML =
+            "<dt>범위</dt><dd>" + (area ? "지정 영역" : "현재 화면") + "</dd>" +
+            "<dt>SW</dt><dd>" + f5(sw.lat) + ", " + f5(sw.lng) + "</dd>" +
+            "<dt>NE</dt><dd>" + f5(ne.lat) + ", " + f5(ne.lng) + "</dd>";
+          var c = map.getCenter();
+          $("viewInfo").textContent = "중심 " + f5(c.lat) + ", " + f5(c.lng) + " · 줌 " + map.getZoom();
+          var z = parseInt($("selZoom").value, 10);
+          if (isNaN(z)) return;
+          var p = plan(b, z), n = src().layers.length;
+          $("estTiles").textContent = fmtN(p.tiles) + "장" + (n > 1 ? " × " + n + "층" : "");
+          $("estPx").textContent = fmtN(p.w) + " × " + fmtN(p.h) + " px";
+          var wmm = (p.w / 300) * 25.4, hmm = (p.h / 300) * 25.4;
+          $("estMm").textContent = fmtN(wmm) + " × " + fmtN(hmm) + " mm";
+          var land = wmm > hmm, paper = "A0 초과";
+          for (var i = 0; i < PAPERS.length; i++) {
+            var a = PAPERS[i];
+            var fitsLand = wmm <= a[2] && hmm <= a[1], fitsPort = wmm <= a[1] && hmm <= a[2];
+            if (fitsLand || fitsPort) {
+              paper = a[0] + ((land && fitsLand) || !fitsPort ? " 가로" : " 세로");
+              break;
+            }
+          }
+          $("estPaper").textContent = paper;
+          var denom = mpp(p.lat, z) / (0.0254 / 300);
+          $("estScale").textContent = "300dpi 인쇄 시 축척 약 1:" + fmtN(niceRound(denom));
+          var err = "";
+          if (p.tiles * n > MAX_TILES) err = "타일이 " + fmtN(p.tiles * n) + "장으로 한도(2,500장)를 넘습니다. 영역을 줄이거나 출력 배율을 낮추세요.";
+          else if (p.w > MAX_SIDE || p.h > MAX_SIDE) err = "이미지 한 변이 16,384px를 넘습니다. 영역을 줄이거나 출력 배율을 낮추세요.";
+          msg($("estMsg"), err, "error");
+          $("btnMake").disabled = !!err || busy;
+        }
+        function niceRound(v) {
+          var p = Math.pow(10, Math.floor(Math.log10(v)) - 1);
+          return Math.round(v / p) * p;
+        }
+
+        /* Area drawing and handles */
+        function setArea(b, skip) {
+          area = b;
+          if (!b) {
+            if (rect) { map.removeLayer(rect); rect = null; }
+            handles.forEach(function (h) { map.removeLayer(h); });
+            handles = [];
+            update(); return;
+          }
+          if (!rect) rect = L.rectangle(b, { color: "#1d1d1f", weight: 2, dashArray: "6 4", fillOpacity: 0.08, interactive: false }).addTo(map);
+          else rect.setBounds(b);
+          var pts = corners(b);
+          if (!handles.length) {
+            pts.forEach(function (pt, i) {
+              var h = L.marker(pt, { draggable: true, icon: L.divIcon({ className: "x-handle", iconSize: [16, 16] }), keyboard: false });
+              var fixed = null;
+              h.on("dragstart", function () { fixed = corners(area)[(i + 2) % 4]; });
+              h.on("drag", function () { setArea(L.latLngBounds(h.getLatLng(), fixed), i); });
+              h.on("dragend", function () { setArea(area); });
+              h.addTo(map); handles.push(h);
+            });
+          } else {
+            handles.forEach(function (h, i) { if (i !== skip) h.setLatLng(pts[i]); });
+          }
+          update();
+        }
+        function corners(b) { return [b.getSouthWest(), b.getNorthWest(), b.getNorthEast(), b.getSouthEast()]; }
+
+        function setDrawing(on) {
+          drawing = on;
+          $("btnDraw").setAttribute("aria-pressed", on ? "true" : "false");
+          $("drawHint").hidden = !on;
+          mapEl.classList.toggle("is-drawing", on);
+          if (on) { map.dragging.disable(); map.boxZoom.disable(); }
+          else { map.dragging.enable(); map.boxZoom.enable(); }
+        }
+        mapEl.addEventListener("pointerdown", function (e) {
+          if (!drawing || (e.target.closest && e.target.closest(".leaflet-control"))) return;
+          e.preventDefault(); e.stopPropagation();
+          dragStart = map.mouseEventToLatLng(e);
+          try { mapEl.setPointerCapture(e.pointerId); } catch (er) {}
+        }, true);
+        mapEl.addEventListener("pointermove", function (e) {
+          if (!dragStart) return;
+          e.preventDefault();
+          var p = map.mouseEventToLatLng(e);
+          setArea(L.latLngBounds(dragStart, p));
+        }, true);
+        function endDraw(e) {
+          if (!dragStart) return;
+          var p = map.mouseEventToLatLng(e);
+          var b = L.latLngBounds(dragStart, p);
+          dragStart = null;
+          var a = map.latLngToContainerPoint(b.getSouthWest()), c = map.latLngToContainerPoint(b.getNorthEast());
+          if (Math.abs(a.x - c.x) < 8 || Math.abs(a.y - c.y) < 8) setArea(null); else setArea(b);
+          setDrawing(false);
+        }
+        mapEl.addEventListener("pointerup", endDraw, true);
+        mapEl.addEventListener("pointercancel", endDraw, true);
+
+        $("btnDraw").onclick = function () { setDrawing(!drawing); };
+        $("btnView").onclick = function () { setDrawing(false); setArea(map.getBounds()); };
+        $("btnClear").onclick = function () { setDrawing(false); setArea(null); };
+        $("btnGo").onclick = function () {
+          var la = $("inLat").value.trim(), ln = $("inLng").value.trim();
+          if (la.indexOf(",") > 0 && !ln) { var parts = la.split(","); la = parts[0]; ln = parts[1]; }
+          var lat = parseFloat(la), lng = parseFloat(ln);
+          if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 85 || Math.abs(lng) > 180) {
+            msg($("makeMsg"), "위도·경도를 숫자로 입력하세요. 예: 35.13723, 129.08752", "error"); return;
+          }
+          msg($("makeMsg"), "");
+          map.setView([lat, lng], map.getZoom());
+        };
+        [$("inLat"), $("inLng")].forEach(function (el) {
+          el.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("btnGo").click(); } });
+        });
+        $("selSrc").onchange = applySource;
+        $("inKey").addEventListener("input", keyStatus);
+        $("inKey").addEventListener("change", function () { keyStatus(); if (src().key) applySource(); });
+        $("btnKeyShow").onclick = function () {
+          var show = $("inKey").type === "password";
+          $("inKey").type = show ? "text" : "password";
+          this.setAttribute("aria-pressed", String(show));
+          this.textContent = show ? "👁 숨기기" : "👁 보기";
+        };
+        $("keyReset").onclick = function (e) {
+          e.preventDefault();
+          $("inKey").value = DEFAULT_KEY;
+          keyStatus();
+          if (src().key) applySource();
+        };
+        keyStatus();
+        $("selZoom").onchange = update;
+        map.on("moveend", update);
+        map.on("zoomend", buildZoomOptions);
+
+        /* Tile loading */
+        function loadImg(url) {
+          return new Promise(function (res, rej) {
+            var img = new Image(), done = false;
+            var t = setTimeout(function () { if (!done) { done = true; img.src = ""; rej(new Error("timeout")); } }, 20000);
+            img.crossOrigin = "anonymous";
+            img.onload = function () { if (!done) { done = true; clearTimeout(t); res(img); } };
+            img.onerror = function () { if (!done) { done = true; clearTimeout(t); rej(new Error("load")); } };
+            img.src = url;
+          });
+        }
+        function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+        function loadWithRetry(url) {
+          return loadImg(url).catch(function () { return wait(500).then(function () { return loadImg(url); }); });
+        }
+        function pool(jobs, n, fn) {
+          var i = 0;
+          function worker() {
+            if (stopped || i >= jobs.length) return Promise.resolve();
+            var j = jobs[i++];
+            return fn(j).then(worker);
+          }
+          var ws = [];
+          for (var k = 0; k < Math.min(n, jobs.length); k++) ws.push(worker());
+          return Promise.all(ws);
+        }
+
+        var busy = false, stopped = false;
+        function setBusy(on) {
+          busy = on;
+          $("progBox").hidden = !on;
+          Array.prototype.forEach.call($("panel").querySelectorAll("input, select, button"), function (el) {
+            if (el.id !== "btnStop") el.disabled = on;
+          });
+          if (!on) update();
+        }
+        $("btnStop").onclick = function () { stopped = true; $("progText").textContent = "중지하는 중…"; };
+
+        $("btnMake").onclick = function () {
+          if (busy) return;
+          setDrawing(false);
+          var s = src(), z = parseInt($("selZoom").value, 10), b = currentBounds();
+          var p = plan(b, z);
+          if (p.tiles * s.layers.length > MAX_TILES || p.w > MAX_SIDE || p.h > MAX_SIDE) { update(); return; }
+          var canvas = document.createElement("canvas");
+          canvas.width = p.w; canvas.height = p.h;
+          var ctx = canvas.getContext("2d");
+          if (!ctx) { msg($("makeMsg"), "브라우저가 이만큼 큰 캔버스를 만들지 못했습니다. 영역이나 배율을 줄이세요.", "error"); return; }
+          ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, p.w, p.h);
+          stopped = false; setBusy(true); msg($("makeMsg"), "");
+          var total = p.tiles * s.layers.length, done = 0, n = Math.pow(2, z);
+          var failed = s.layers.map(function () { return 0; });
+          function prog() {
+            $("progBar").style.width = ((done / total) * 100).toFixed(1) + "%";
+            $("progText").textContent = fmtN(done) + " / " + fmtN(total) + " 타일";
+          }
+          prog();
+          var chain = Promise.resolve();
+          s.layers.forEach(function (layer, li) {
+            chain = chain.then(function () {
+              var jobs = [];
+              for (var ty = p.ty0; ty <= p.ty1; ty++)
+                for (var tx = p.tx0; tx <= p.tx1; tx++) jobs.push([tx, ty]);
+              return pool(jobs, CONC, function (j) {
+                var x = ((j[0] % n) + n) % n, y = j[1];
+                if (y < 0 || y >= n) { done++; prog(); return Promise.resolve(); }
+                return loadWithRetry(fillUrl(layer.url, z, x, y)).then(function (img) {
+                  ctx.drawImage(img, j[0] * 256 - p.px0, j[1] * 256 - p.py0, 256, 256);
+                }, function () { failed[li]++; }).then(function () { done++; prog(); });
+              });
+            });
+          });
+          chain.then(function () {
+            if (stopped) { setBusy(false); msg($("makeMsg"), "중지했습니다.", "warn"); return; }
+            if (failed[0] === p.tiles) {
+              setBusy(false);
+              msg($("makeMsg"), s.key
+                ? "브이월드 타일을 하나도 불러오지 못했습니다(CORS 또는 키·도메인 문제). 키와 도메인 등록을 확인하거나 위성사진(Esri)으로 바꿔 보세요."
+                : "타일을 하나도 불러오지 못했습니다. 네트워크를 확인하거나 다른 지도 종류로 바꿔 보세요.", "error");
+              return;
+            }
+            decorate(ctx, p, s);
+            $("progText").textContent = "이미지로 변환하는 중…";
+            return wait(30).then(function () { finish(canvas, p, s, failed); });
+          }).catch(function (e) {
+            setBusy(false);
+            msg($("makeMsg"), "지도를 만드는 중 오류가 났습니다: " + (e && e.message ? e.message : e), "error");
+          });
+        };
+
+        function finish(canvas, p, s, failed) {
+          var jpeg = $("selFmt").value === "jpeg", url;
+          try {
+            url = jpeg ? canvas.toDataURL("image/jpeg", 0.92) : canvas.toDataURL("image/png");
+          } catch (e) {
+            setBusy(false);
+            msg($("makeMsg"), (e && e.name === "SecurityError")
+              ? "보안 제한(CORS)으로 캔버스가 오염되어 이미지를 저장할 수 없습니다. 지도 종류를 위성사진(Esri)으로 바꿔 다시 만들어 보세요."
+              : "이미지로 변환하지 못했습니다. 영역이나 배율을 줄이거나 JPEG 형식을 고르세요.", "error");
+            return;
+          }
+          if (!url || url.length < 32) {
+            setBusy(false);
+            msg($("makeMsg"), "이미지가 너무 커서 변환하지 못했습니다. 영역이나 배율을 줄이거나 JPEG 형식을 고르세요.", "error");
+            return;
+          }
+          var bytes = Math.round(((url.length - url.indexOf(",") - 1) * 3) / 4);
+          var size = bytes > 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.round(bytes / 1024) + " KB";
+          var d = new Date(), stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+          var ext = jpeg ? "jpg" : "png";
+          var outImg = $("outImg");
+          outImg.src = url;
+          outImg.width = p.w; outImg.height = p.h;
+          outImg.title = "우클릭 → ‘이미지를 다른 이름으로 저장’ 또는 바탕화면/폴더로 끌어다 놓기";
+          outImg.draggable = true;
+          last = { url: url, canvas: canvas, name: "영상지도_z" + p.z + "_" + stamp + "." + ext, jpeg: jpeg };
+          msg($("outMsg"), "");
+          $("outMeta").innerHTML =
+            '<span class="pill">' + fmtN(p.w) + " × " + fmtN(p.h) + ' px</span> <span class="pill">' + size +
+            '</span> <span class="pill">' + ext.toUpperCase() + '</span> <span class="pill">줌 ' + p.z + "</span>";
+          $("outEmpty").hidden = true;
+          $("outBox").hidden = false;
+          setBusy(false);
+          var miss = failed.reduce(function (a, b) { return a + b; }, 0);
+          if (miss) msg($("makeMsg"), "완성했지만 타일 " + fmtN(miss) + "장을 불러오지 못해 빈 곳이 있습니다. 잠시 뒤 다시 만들어 보세요.", "warn");
+          else msg($("makeMsg"), "완성했습니다. 아래 결과 이미지를 저장하세요.", "ok");
+          try { $("result").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+        }
+
+        /* Saving the result: download, clipboard, drag */
+        var last = null;
+        var SAVE_HINT = " 이미지를 우클릭 → ‘이미지를 다른 이름으로 저장’, 또는 이미지를 바탕화면/폴더로 끌어다 놓으세요.";
+        function doDownload() {
+          if (!last) return;
+          try {
+            var a = document.createElement("a");
+            a.href = last.url;
+            a.download = last.name;
+            if (!("download" in a)) throw new Error("no-download-attr");
+            a.style.display = "none";
+            document.body.appendChild(a);
+            var ok = a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+            setTimeout(function () { try { a.remove(); } catch (e) {} }, 1000);
+            if (ok === false) throw new Error("blocked");
+            msg($("outMsg"), "다운로드를 요청했습니다(" + last.name + "). 파일이 저장되지 않았다면 이 페이지에서 다운로드가 막힌 것입니다." + SAVE_HINT, "warn");
+          } catch (e) {
+            msg($("outMsg"), "다운로드가 막혔습니다." + SAVE_HINT, "error");
+          }
+        }
+        $("outDl").addEventListener("click", function (e) { e.preventDefault(); doDownload(); });
+        $("outDl").addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); doDownload(); } });
+        $("outCopy").addEventListener("click", function () {
+          if (!last) return;
+          try {
+            if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined") throw new Error("unsupported");
+            var c = last.canvas;
+            var blobP = new Promise(function (res, rej) {
+              c.toBlob(function (b) { b ? res(b) : rej(new Error("toBlob")); }, "image/png");
+            });
+            var item = new ClipboardItem({ "image/png": blobP });
+            navigator.clipboard.write([item]).then(function () {
+              msg($("outMsg"), "클립보드에 PNG로 복사했습니다. 한글·워드·파워포인트 등에 붙여넣으세요.", "ok");
+            }, function () {
+              msg($("outMsg"), "클립보드 복사가 막혔습니다(브라우저 또는 페이지 권한)." + SAVE_HINT, "error");
+            });
+          } catch (e) {
+            msg($("outMsg"), "이 환경에서는 클립보드에 이미지를 복사할 수 없습니다." + SAVE_HINT, "error");
+          }
+        });
+        $("outImg").addEventListener("dragstart", function (e) {
+          if (!last || !e.dataTransfer) return;
+          try {
+            var mime = last.jpeg ? "image/jpeg" : "image/png";
+            e.dataTransfer.setData("DownloadURL", mime + ":" + last.name + ":" + last.url);
+            e.dataTransfer.setData("text/uri-list", last.url);
+          } catch (er) {}
+        });
+
+        /* Overlays drawn onto the output */
+        function decorate(ctx, p, s) {
+          var w = p.w, h = p.h, k = Math.max(1, Math.min(w, h) / 1200), pad = Math.round(16 * k);
+          var font = "Geist, -apple-system, 'Helvetica Neue', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+          if ($("optCross").checked) {
+            var cx = w / 2, cy = h / 2, L2 = 30 * k;
+            ctx.save(); ctx.lineWidth = 3 * k; ctx.strokeStyle = "rgba(255,255,255,0.9)";
+            ctx.beginPath(); ctx.moveTo(cx - L2, cy); ctx.lineTo(cx + L2, cy); ctx.moveTo(cx, cy - L2); ctx.lineTo(cx, cy + L2); ctx.stroke();
+            ctx.lineWidth = 1.5 * k; ctx.strokeStyle = "#da2f35";
+            ctx.beginPath(); ctx.moveTo(cx - L2, cy); ctx.lineTo(cx + L2, cy); ctx.moveTo(cx, cy - L2); ctx.lineTo(cx, cy + L2); ctx.stroke();
+            ctx.restore();
+          }
+          if ($("optScale").checked) {
+            var m = mpp(p.lat, p.z), target = m * w * 0.18;
+            var pw = Math.pow(10, Math.floor(Math.log10(target))), nice = pw;
+            [1, 2, 5].forEach(function (f) { if (f * pw <= target) nice = f * pw; });
+            var bar = nice / m, label = nice >= 1000 ? nice / 1000 + " km" : nice + " m";
+            var fs = Math.round(13 * k), bh = Math.round(8 * k);
+            var denom = niceRound(m / (0.0254 / 300));
+            var bw = bar + pad * 2 + fs * 2, boxH = pad * 2 + fs * 2.6 + bh + fs * 1.2;
+            var bx = pad, by = h - pad - boxH;
+            ctx.save();
+            ctx.fillStyle = "rgba(255,255,255,0.88)"; roundRect(ctx, bx, by, bw, boxH, 6 * k); ctx.fill();
+            ctx.font = "500 " + fs + "px " + font; ctx.fillStyle = "#1d1d1f"; ctx.textBaseline = "top";
+            var x0 = bx + pad, y0 = by + pad + fs * 1.4;
+            ctx.textAlign = "left"; ctx.fillText("0", x0 - fs * 0.3, by + pad);
+            ctx.textAlign = "center"; ctx.fillText(label, x0 + bar, by + pad);
+            for (var i = 0; i < 4; i++) {
+              ctx.fillStyle = i % 2 ? "#ffffff" : "#1d1d1f";
+              ctx.fillRect(x0 + (bar / 4) * i, y0, bar / 4, bh);
+            }
+            ctx.lineWidth = Math.max(1, k); ctx.strokeStyle = "#1d1d1f"; ctx.strokeRect(x0, y0, bar, bh);
+            ctx.font = fs * 0.9 + "px " + font; ctx.fillStyle = "#1d1d1f"; ctx.textAlign = "left";
+            ctx.fillText("300dpi 인쇄 시 약 1:" + fmtN(denom), x0, y0 + bh + fs * 0.6);
+            ctx.restore();
+          }
+          if ($("optNorth").checked) {
+            var r = 26 * k, nx = w - pad - r, ny = pad + r;
+            ctx.save();
+            ctx.fillStyle = "rgba(255,255,255,0.88)"; ctx.beginPath(); ctx.arc(nx, ny, r, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#1d1d1f";
+            ctx.beginPath(); ctx.moveTo(nx, ny - r * 0.55); ctx.lineTo(nx + r * 0.32, ny + r * 0.6); ctx.lineTo(nx, ny + r * 0.35); ctx.closePath(); ctx.fill();
+            ctx.lineWidth = Math.max(1, k); ctx.strokeStyle = "#1d1d1f";
+            ctx.beginPath(); ctx.moveTo(nx, ny - r * 0.55); ctx.lineTo(nx - r * 0.32, ny + r * 0.6); ctx.lineTo(nx, ny + r * 0.35); ctx.closePath(); ctx.stroke();
+            ctx.font = "600 " + Math.round(13 * k) + "px " + font; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+            ctx.fillText("N", nx, ny - r * 0.55);
+            ctx.restore();
+          }
+          if ($("optAttr").checked) {
+            var afs = Math.round(11 * k), text = s.attr;
+            ctx.save(); ctx.font = afs + "px " + font;
+            var tw = ctx.measureText(text).width, ph = afs * 0.5;
+            ctx.fillStyle = "rgba(255,255,255,0.8)";
+            ctx.fillRect(w - tw - ph * 2 - pad / 2, h - afs - ph * 2 - pad / 2, tw + ph * 2, afs + ph * 2);
+            ctx.fillStyle = "#1d1d1f"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+            ctx.fillText(text, w - tw - ph - pad / 2, h - afs - ph - pad / 2);
+            ctx.restore();
+          }
+        }
+        function roundRect(ctx, x, y, w, h, r) {
+          ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+          ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+        }
+
+        applySource();
+        if (start.sw) {
+          var ne = [2 * start.c[0] - start.sw[0], 2 * start.c[1] - start.sw[1]];
+          setArea(L.latLngBounds(start.sw, ne));
+        }
+        setTimeout(function () { map.invalidateSize(); }, 200);
+      })();
+    </script>
+  </body>
+</html>
