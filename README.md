@@ -1,4 +1,6 @@
-# 고화질 영상지도 만들기 (bigmap)
+# BIG MAP — 고화질 영상지도 만들기
+
+by moonbotong (witty3233@naver.com)
 
 지정한 영역의 지도 타일(Esri 위성사진, 브이월드 배경지도·영상·하이브리드)을 이어 붙여 고해상도 PNG/JPEG 한 장으로 만드는 단일 페이지 도구.
 
